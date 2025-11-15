@@ -1,0 +1,131 @@
+<!DOCTYPE html>
+<html>
+<head>
+    <title>Test WebSocket Chat</title>
+</head>
+<body>
+    <h1>Test Chat WebSocket</h1>
+    
+    <div>
+        <input type="text" id="usernameInput" placeholder="Tu nombre de usuario">
+        <button onclick="joinChat()">Unirse al Chat</button>
+    </div>
+
+    <div id="chatSection" style="display:none;">
+        <div id="messages" style="height: 300px; overflow-y: scroll; border: 1px solid #ccc; padding: 10px;"></div>
+        <input type="text" id="messageInput" placeholder="Escribe un mensaje">
+        <button onclick="sendMessage()">Enviar</button>
+        <button onclick="leaveChat()">Salir del Chat</button>
+    </div>
+
+    <div id="status"></div>
+
+    <script src="https://cdn.socket.io/4.7.2/socket.io.min.js"></script>
+    <script>
+        let socket = null;
+
+        function updateStatus(message) {
+            document.getElementById('status').innerHTML = `<p>${message}</p>`;
+            console.log(message);
+        }
+
+        function joinChat() {
+            const username = document.getElementById('usernameInput').value;
+            if (!username) {
+                alert('Ingresa un nombre de usuario');
+                return;
+            }
+
+            // Conectar al servidor NestJS (puerto 81, namespace /chat)
+            socket = io('http://localhost:81/chat', {
+                transports: ['websocket', 'polling']
+            });
+
+            // Eventos de conexión
+            socket.on('connect', () => {
+                updateStatus(`✅ Conectado como: ${username} (ID: ${socket.id})`);
+                
+                // Unirse al chat
+                socket.emit('join_chat', { username });
+                
+                // Mostrar sección del chat
+                document.getElementById('chatSection').style.display = 'block';
+            });
+
+            socket.on('disconnect', () => {
+                updateStatus('❌ Desconectado del servidor');
+            });
+
+            socket.on('connect_error', (error) => {
+                updateStatus(`❌ Error de conexión: ${error.message}`);
+            });
+
+            // Escuchar mensajes del servidor
+            socket.on('new_message', (data) => {
+                addMessage(data.user, data.text, data.timestamp);
+            });
+
+            socket.on('user_joined', (data) => {
+                addSystemMessage(`${data.username} se unió al chat`);
+            });
+
+            socket.on('user_left', (data) => {
+                addSystemMessage(`${data.username} dejó el chat`);
+            });
+
+            socket.on('user_typing', (data) => {
+                updateStatus(`${data.username} está escribiendo...`);
+            });
+
+            socket.on('message_history', (messages) => {
+                updateStatus(`📚 Cargando ${messages.length} mensajes anteriores`);
+                messages.forEach(msg => {
+                    addMessage(msg.user, msg.text, msg.timestamp);
+                });
+            });
+        }
+
+        function sendMessage() {
+            const messageInput = document.getElementById('messageInput');
+            const text = messageInput.value.trim();
+
+            if (text && socket) {
+                socket.emit('send_message', { text });
+                messageInput.value = '';
+            }
+        }
+
+        function leaveChat() {
+            if (socket) {
+                socket.disconnect();
+                socket = null;
+            }
+            document.getElementById('chatSection').style.display = 'none';
+            updateStatus('Desconectado');
+        }
+
+        function addMessage(user, text, timestamp) {
+            const messagesDiv = document.getElementById('messages');
+            const messageElement = document.createElement('div');
+            messageElement.innerHTML = `<strong>${user}:</strong> ${text} <small>${new Date(timestamp).toLocaleTimeString()}</small>`;
+            messagesDiv.appendChild(messageElement);
+            messagesDiv.scrollTop = messagesDiv.scrollHeight;
+        }
+
+        function addSystemMessage(text) {
+            const messagesDiv = document.getElementById('messages');
+            const messageElement = document.createElement('div');
+            messageElement.innerHTML = `<em style="color: gray;">${text}</em>`;
+            messagesDiv.appendChild(messageElement);
+            messagesDiv.scrollTop = messagesDiv.scrollHeight;
+        }
+
+        // Enviar mensaje con Enter
+        document.getElementById('messageInput').addEventListener('keypress', function(e) {
+            if (e.key === 'Enter') {
+                sendMessage();
+            }
+        });
+    </script>
+</body>
+</html>
